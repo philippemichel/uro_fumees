@@ -1,0 +1,196 @@
+---
+subtitle: "Rapport stat"
+---
+::: {.panel-tabset}
+
+# Généralités
+
+
+
+```{r}
+#| label: setup
+
+rm(list = ls())
+
+library("tidyverse")
+library("ggstats")
+library("readODS")
+library("gtsummary")
+library("kableExtra")
+library("plotly")
+library("janitor")
+library("baseph")
+library("missMDA")
+library("factoextra")
+library("FactoMineR")
+library("ggsci")
+library("labelled")
+# 
+theme_gtsummary_language(language = "fr", decimal.mark = ",")
+options(OutDec = ",")
+#
+expx <- FALSE
+classeur <- "urofumee.ods"
+# if (exp){system(paste0("rm -f ",classeur))}
+#
+theme_gtsummary_language(language = "fr", decimal.mark = ",")
+# theme_gtsummary_journal(journal = "jama")
+options(OutDec = ",")
+ptest <- list(all_continuous() ~ "t.test", all_categorical() ~ "chisq.test")
+stt <- list(
+  all_continuous() ~ "{mean} ± {sd}",
+  all_categorical() ~ "{n}/{N} ({p}%)")
+```
+
+```{r}
+#| label: import
+
+tt <- read_ods("datas/fumees_uro.ods", sheet = 1) |> 
+clean_names() |>
+mutate(across(is.character, as.factor)) |> 
+mutate(age = fct_relevel(age, "< 30 ans", "30-40 ans", "40-50 ans", "50-60 ans", "> 60 ans")) |> 
+mutate(annees_exercice = fct_relevel(annees_exercice,
+    "< 3 ans", "3-5 ans", "6-10 ans", "11-15 ans", "16-20 ans",
+    "20-25 ans", "26-30 ans", "> 30 ans"
+  )) |> 
+mutate(demi_journees = fct_relevel(demi_journees, "1 à 2", "3 à 4", "> 4")) |>
+mutate(across(starts_with("signes"), ~ fct_relevel(.x, "Toujours","Souvent", "Parfois", "Rarement", "Jamais"))) |> 
+mutate(preoccupe = fct_relevel(preoccupe, "Oui, je pense qu'il peut y avoir des répercussions permanentes", "Oui, je pense qu'il peut y avoir des répercussions transitoires", "Non, je ne pense pas qu'il puisse y avoir de répercussions majeures")) |>
+mutate(sentez_protege = fct_relevel(sentez_protege, "Entièrement protégé(e)", "Partiellement protégé(e)",  "Pas du tout protégé(e)", "Ne sait pas" )) 
+#
+bn <- read_ods("datas/fumees_uro.ods", sheet = 2) 
+var_label(tt) <- bn$nom
+```
+
+Le fichier comprend `r nrow(tt)` observations et `r ncol(tt)` variables.
+
+Les variables ouvertes ont été exclues de l'analyse. 
+
+# Description de la population
+
+::: {.panel-tabset group="desc"}
+## Caractéristiques générales
+
+```{r}
+#| label: tbl-demo
+#| tbl-cap: Caractéristiques générales
+
+tt |> 
+dplyr::select(genre: demi_journees) |> 
+ tbl_summary(missing = "no",
+              statistic = stt) |> 
+   bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "demog", lg = TRUE) 
+```
+
+
+```{r}
+#| label: fig-pyrpat
+#| fig-cap: Pyramide des âges (patients)
+
+aa <- tt |> 
+apyramid::age_pyramid(age, genre,
+                      show_midpoint = FALSE) +  
+  theme_minimal() +
+    labs(
+    title = "Pyramide des âges"
+  ) +
+  theme_grey() +
+  scale_y_continuous(labels = c("Féminin","Masculin"), breaks = c(-15,15)) +
+  scale_fill_discrete(c("pink", "lightblue")) +
+  theme(
+    plot.title = element_text(size = 14, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(), 
+    axis.text.x = element_text(size = 12),,
+    axis.text.y = element_text(size = 12),
+    legend.position = "none"
+  )
+
+ggplotly(aa)
+```
+
+## Signes
+
+```{r}
+#| label: tbl-signes
+#| tbl-cap: Signes
+
+tt |> 
+dplyr::select(starts_with("signe")) |>
+pivot_longer(cols = everything(),
+             names_to = "signes",
+             values_to = "frequence") |> 
+mutate(frequence = fct_relevel(frequence, "Toujours","Souvent", "Parfois", "Rarement", "Jamais")) |> 
+  tbl_summary(by = frequence, 
+percent = "row",
+missing = "no",
+              statistic = stt) |> 
+   bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "signes", lg = TRUE) 
+```
+
+
+```{r}
+#| label: fig-signes
+#| fig-cap: Signes
+
+tt |> 
+dplyr::select(starts_with("signe")) |>
+  gglikert() +
+  scale_fill_jama() 
+
+```
+
+
+## Protections
+
+```{r}
+#| label: tbl-protect
+#| tbl-cap: Protections
+
+tt |> 
+dplyr::select(starts_with("protection")) |>
+  tbl_summary(
+missing = "no",
+              statistic = stt) |> 
+   bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "protect", lg = TRUE) 
+```
+## Recommandations
+
+```{r}
+#| label: tbl-reco
+#| tbl-cap: Recommandations
+
+tt |> 
+dplyr::select(starts_with("reco")) |>
+  tbl_summary(
+missing = "no",
+              statistic = stt) |> 
+   bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "reco", lg = TRUE) 
+```
+
+## Ressenti
+
+```{r}
+#| label: tbl-ressent
+#| tbl-cap: Ressenti
+
+tt |> 
+dplyr::select(preoccupe:plus_info) |>
+  tbl_summary(
+missing = "no",
+              statistic = stt) |> 
+   bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "ressent", lg = TRUE) 
+```
+:::
+:::
