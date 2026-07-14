@@ -1,5 +1,5 @@
 ---
-subtitle: "Rapport stat"
+subtitle: "Rapport stat v2.0"
 ---
 ::: {.panel-tabset}
 
@@ -20,8 +20,10 @@ library("kableExtra")
 library("plotly")
 library("janitor")
 library("baseph")
+library("epiDisplay")
 library("missMDA")
 library("factoextra")
+library("scales") 
 library("FactoMineR")
 library("ggsci")
 library("labelled")
@@ -29,14 +31,14 @@ library("labelled")
 theme_gtsummary_language(language = "fr", decimal.mark = ",")
 options(OutDec = ",")
 #
-expx <- FALSE
-classeur <- "urofumee.ods"
+expx <- TRUE
+classeur <- "urofumees2.ods"
 # if (exp){system(paste0("rm -f ",classeur))}
 #
 theme_gtsummary_language(language = "fr", decimal.mark = ",")
 # theme_gtsummary_journal(journal = "jama")
 options(OutDec = ",")
-ptest <- list(all_continuous() ~ "t.test", all_categorical() ~ "chisq.test")
+ptest <- list(all_continuous() ~ "t.test", all_categorical() ~ "fisher.test")
 stt <- list(
   all_continuous() ~ "{mean} ± {sd}",
   all_categorical() ~ "{n}/{N} ({p}%)")
@@ -58,13 +60,22 @@ mutate(across(starts_with("signes"), ~ fct_relevel(.x, "Toujours","Souvent", "Pa
 mutate(preoccupe = fct_relevel(preoccupe, "Oui, je pense qu'il peut y avoir des répercussions permanentes", "Oui, je pense qu'il peut y avoir des répercussions transitoires", "Non, je ne pense pas qu'il puisse y avoir de répercussions majeures")) |>
 mutate(sentez_protege = fct_relevel(sentez_protege, "Entièrement protégé(e)", "Partiellement protégé(e)",  "Pas du tout protégé(e)", "Ne sait pas" )) 
 #
+signes <- tt |> 
+  dplyr::select(starts_with("signes"), somnolence) |> 
+  mutate(across(everything(), ~ ifelse(. %in% c("Toujours,Souvent", "Parfois") , 1, 0))) |>
+  mutate(signes = rowSums(across(everything()))) |> 
+  mutate(signes = as.factor(ifelse(signes > 0, "yes", "no"))) 
+
+tt <- mutate(tt, signes = signes$signes)
+#
 bn <- read_ods("datas/fumees_uro.ods", sheet = 2) 
-var_label(tt) <- bn$nom
+bn <- c(bn$nom, "signes")
+var_label(tt) <- bn
 ```
 
 Le fichier comprend `r nrow(tt)` observations et `r ncol(tt)` variables.
 
-Les variables ouvertes ont été exclues de l'analyse. 
+Les variables à réponses ouvertes ont été exclues de l'analyse. 
 
 # Description de la population
 
@@ -119,11 +130,27 @@ ggplotly(aa)
 #| tbl-cap: Signes
 
 tt |> 
-dplyr::select(starts_with("signe")) |>
+dplyr::select(starts_with("signe"), somnolence) |>
 pivot_longer(cols = everything(),
              names_to = "signes",
              values_to = "frequence") |> 
 mutate(frequence = fct_relevel(frequence, "Toujours","Souvent", "Parfois", "Rarement", "Jamais")) |> 
+  mutate(signes = as.factor(signes)) |> 
+
+mutate(signes = fct_recode(signes,
+    "Autres signes" = "signes_autres",
+    "Crise d'asthme" = "signes_crise_asthme",
+    "Éternuements" = "signes_eternuements",
+    "Irritation des voies respiratoires" = "signes_irritation_vr",
+    "Larmoiement" = "signes_larmoiement",
+    "Maux de tête" = "signes_maux_tete",
+    "Nausées" = "signes_nausees",
+    "Rhinite" = "signes_rhinite",
+    "Toux" = "signes_toux",
+    "Vertiges" = "signes_vertiges",
+    "Vomissements" = "signes_vomissements"
+  )) |> 
+
   tbl_summary(by = frequence, 
 percent = "row",
 missing = "no",
@@ -138,11 +165,106 @@ missing = "no",
 #| label: fig-signes
 #| fig-cap: Signes
 
-tt |> 
-dplyr::select(starts_with("signe")) |>
-  gglikert() +
+zz <- tt |> 
+dplyr::select(starts_with("signes_"), somnolence)
+levels(zz$signes_maux_tete) <- c(levels(zz$signes_maux_tete), "Toujours")
+  
+zz |> 
+  mutate(across(everything(), ~ fct_relevel(.x, "Toujours","Souvent", "Parfois", "Rarement", "Jamais"))) |>
+gglikert(sort = "ascending") +
   scale_fill_jama() 
 
+```
+
+### facteurs prédictifs
+
+On considère comme présentant uns signe toute personne ayant répondu
+`Souvent` ou `Parfois` à au moins un des items.
+
+```{r}
+#| label: tbl-factsignes
+#| tbl-cap: facteurs prédictifs 
+
+tt |> 
+  dplyr::select(genre:demi_journees, signes) |> 
+  tbl_summary(by = signes, percent = "row") |> 
+  add_p(test = ptest) |> 
+  bold_p() |>
+     bold_labels() |> 
+   modify_header(label ~ " ") |>
+  pexptabph(exp = expx, nomfich = classeur , nomsheet = "factsignes", lg = TRUE) 
+
+```
+
+
+
+```{r}
+#| label: fig-genresigne
+#| fig-cap: Présence de signes d'irritation selon le genre
+
+aa <- tabpct(tt$genre, tt$signes, percent = "row",
+             graph = FALSE)
+aa <- aa[[1]]
+noms <- row.names(aa)
+pctx <- aa[,2]
+zzt <- tibble(noms, pctx) |> 
+  mutate(pctx = pctx/100)
+
+zzt |> 
+  ggplot() +
+  aes(x = noms, y = pctx) +
+  geom_bar(stat = "identity") +
+  theme_grey() +
+  scale_fill_jama() +
+  scale_y_continuous(labels = scales::percent_format(), limits = c(0,1)) +
+  labs(
+    title = "Présence de signes d'irritation selon le genre") +
+  theme(
+    plot.title = element_text(size = 14, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(), 
+    axis.text.x = element_text(size = 12),
+    axis.text.y = element_text(size = 12),
+    legend.position = "none"
+  ) +
+  annotate("text", x = 1.5, y = 0.8, label = "p = 0,2", size = 5)
+```
+
+```{r}
+#| label: fig-agesigne
+#| fig-cap: Présence de signes d'irritation selon l'âge
+
+aa <- tabpct(tt$age, tt$signes, percent = "row", 
+             graph = FALSE)
+aa <- aa[[1]]
+noms <- row.names(aa)
+pctx <- aa[,2]
+zzt <- tibble(noms, pctx) |>  
+  mutate(pctx = pctx/100) |> 
+  mutate(noms = as.factor(noms)) |>
+  mutate(noms = fct_relevel(noms, 
+                            "< 30 ans", "30-40 ans", "40-50 ans", "50-60 ans", "> 60 ans"))
+  
+zzt |> 
+  ggplot() +
+  aes(x = noms, y = pctx) +
+  geom_bar(stat = "identity") +
+  theme_grey() +
+  scale_fill_jama() +
+  scale_y_continuous(labels = scales::percent_format(), limits = c(0,1)) +
+  labs(
+    title = "Présence de signes d'irritation selon le genre")+
+  theme(
+    plot.title = element_text(size = 14, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(), 
+    axis.text.x = element_text(size = 12),,
+    axis.text.y = element_text(size = 12),
+    legend.position = "none"
+  ) +
+  annotate("text", x = 3, y = 0.8, label = "p = 0,7", size = 5)
 ```
 
 
@@ -192,5 +314,109 @@ missing = "no",
    modify_header(label ~ " ") |>
   pexptabph(exp = expx, nomfich = classeur , nomsheet = "ressent", lg = TRUE) 
 ```
+
+```{r}
+#| label: fig-effets
+#| fig-cap: "Êtes-vous préoccupé(e) par les effets négatifs potentiels de la fumée chirurgicale sur votre santé ?"
+
+aa <- tt |> 
+  drop_na(preoccupe) |>
+  ggplot(aes(x = preoccupe, fill = preoccupe)) +
+  geom_bar() +
+    labs(
+    title = "Êtes-vous préoccupé(e) par les effets négatifs potentiels\n de la fumée chirurgicale sur votre santé ?",
+    y = "n"
+  ) +
+  theme_grey() +
+  theme(
+    plot.title = element_text(size = 14, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    axis.text.x = element_text(size = 10, angle = 20, hjust = 1),
+    axis.text.y = element_text(size = 12),
+    legend.position = "none"
+  ) +
+  scale_x_discrete(labels = label_wrap(30)) +
+  scale_fill_jama() +
+    coord_flip()
+
+ggplotly(aa)
+```
+
+
 :::
+
+# Analyse factorielle
+
+```{r}
+#| label: facto-prepa
+
+ ttn <- tt[, -1] |> 
+  drop_na(starts_with("signe")) 
+
+# nn <- estim_ncpMCA(ttn)
+
+rtt <- MCA(ttn, graph = FALSE)
+```
+
+```{r}
+#| label: fig-facto-contrib
+#| fig-cap: Analyse factorielle - contributions des axes
+
+
+aa <- fviz_screeplot(rtt, addlabels = TRUE, ylim = c(0, 10),
+               gtheme = theme_grey())
+
+ggplotly(aa)
+```
+
+Toute interprétation porte sur les deux premiers axes qui n'expliquent que 9,5% de la variance totale.
+
+```{r}
+#| label: fig-facto-var
+#| fig-cap: Analyse factorielle - Variables
+
+rtt |> 
+  fviz_mca_var(
+    repel = TRUE,
+    col.var = "cos2",
+    select.var= list(cos2 = 20),
+    gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+    ggtheme = theme_grey()
+  ) 
+```
+
+Sur l'axe 1 (abscisses) se dessine un groupe liées aux signes respiratoires (toux...).
+À noter, les axes 3 & 4 (non représentés) confirme l'importance des signe srespiratoire pour classer les cas.
+
+Sur l'axe 2 (ordonnées) se distingue un groupe qui connaît (ou croit connaitre) les le recommandations. 
+
+```{r}
+#| label: fig-facto-ind-reco
+#| fig-cap: Analyse factorielle - Individus (recommandations)
+
+rtt |> 
+  fviz_mca_ind(
+    geom = "point",,
+    habillage = "reco_nsp",
+     addEllipses = TRUE,
+    ggtheme = theme_grey()
+  ) 
+```
+
+```{r}
+#| label: fig-facto-ind-toux
+#| fig-cap: Analyse factorielle - Individus (Toux)
+
+rtt |> 
+  fviz_mca_ind(
+    geom = "point",,
+    habillage = "signes_toux",
+     addEllipses = TRUE,
+    ggtheme = theme_grey()
+  ) 
+```
+
+
 :::
